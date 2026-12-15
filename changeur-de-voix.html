@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Changeur de voix</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Voix">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#14111f">
+<link rel="apple-touch-icon" id="icon" href="">
+<style>
+:root{--bg:#14111f;--card:#201b33;--txt:#f3f0ff;--mut:#a79fc7;--acc:#8b5cf6;--acc2:#ec4899}
+@media(prefers-color-scheme:light){:root{--bg:#f4f1ff;--card:#fff;--txt:#1d1733;--mut:#6b6488}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px -apple-system,system-ui,sans-serif;
+padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px);max-width:560px;margin:auto}
+h1{font-size:24px;margin:0 0 4px}p.sub{color:var(--mut);margin:0 0 16px;font-size:14px}
+.card{background:var(--card);border-radius:16px;padding:14px;margin-bottom:12px}
+.tabs{display:flex;gap:8px;margin-bottom:12px}
+.tabs button{flex:1;padding:10px;border:0;border-radius:12px;background:var(--card);color:var(--txt);font-size:14px}
+.tabs button.on{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+select,input[type=range]{width:100%}
+select{padding:10px;border-radius:10px;border:1px solid #8884;background:var(--bg);color:var(--txt);font-size:16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{padding:8px 12px;border-radius:999px;border:1px solid #8886;background:transparent;color:var(--txt);font-size:14px}
+.chips button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.val{float:right;color:var(--txt)}
+#mic{width:100%;padding:18px;font-size:18px;font-weight:600;border:0;border-radius:16px;color:#fff;
+background:linear-gradient(135deg,var(--acc),var(--acc2))}
+#mic.live{background:#dc2626;animation:p 1.2s infinite}
+@keyframes p{50%{opacity:.7}}
+#log{min-height:48px;font-size:14px;color:var(--mut)}
+#log b{color:var(--txt)}
+.warn{font-size:12px;color:var(--mut);margin-top:8px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<h1>🎙️ Changeur de voix</h1>
+<p class="sub">Parlez, l'appareil vous répond avec une autre voix.</p>
+
+<div class="tabs">
+<button id="t1" class="on">Accent (synthèse)</button>
+<button id="t2">Effet direct</button>
+</div>
+
+<div class="card">
+<div class="chips" id="presets"></div>
+<label>Hauteur <span class="val" id="vp"></span></label>
+<input type="range" id="pitch" min="-12" max="12" step="1" value="0">
+<div id="ttsOnly">
+<label>Vitesse <span class="val" id="vr"></span></label>
+<input type="range" id="rate" min="0.5" max="1.6" step="0.05" value="1">
+<label>Accent / langue de la voix</label>
+<select id="accent"></select>
+<label>Voix disponible</label>
+<select id="voice"></select>
+<label>Langue que vous parlez</label>
+<select id="srclang">
+<option value="fr-FR">Français</option><option value="fr-BE">Français (Belgique)</option>
+<option value="fr-CA">Français (Canada)</option><option value="en-US">English (US)</option>
+<option value="en-GB">English (UK)</option><option value="es-ES">Español</option>
+<option value="it-IT">Italiano</option><option value="de-DE">Deutsch</option>
+</select>
+</div>
+<div id="liveOnly" class="hide">
+<label>Timbre</label>
+<select id="timbre">
+<option value="0">Naturel</option><option value="1">Plus clair (enfant)</option>
+<option value="2">Plus sombre (grave)</option><option value="3">Voix âgée (tremblement)</option>
+<option value="4">Robot</option>
+</select>
+<div class="warn">⚠️ Utilisez un casque ou des écouteurs pour éviter l'écho (larsen).</div>
+</div>
+</div>
+
+<button id="mic">🎤 Démarrer</button>
+<div class="card" style="margin-top:12px"><div id="log">Prêt.</div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+let mode=1, running=false;
+
+/* ---------- Icône écran d'accueil ---------- */
+(()=>{const c=document.createElement('canvas');c.width=c.height=180;const g=c.getContext('2d');
+const gr=g.createLinearGradient(0,0,180,180);gr.addColorStop(0,'#8b5cf6');gr.addColorStop(1,'#ec4899');
+g.fillStyle=gr;g.fillRect(0,0,180,180);g.font='100px serif';g.textAlign='center';g.textBaseline='middle';
+g.fillText('🎙️',90,98);$('icon').href=c.toDataURL('image/png')})();
+
+/* ---------- Préréglages ---------- */
+const PRE={
+"Normal":{p:0,r:1,t:0},"Enfant":{p:7,r:1.1,t:1},"Ado":{p:3,r:1.05,t:0},
+"Senior":{p:-3,r:.8,t:3},"Vieillard":{p:-5,r:.7,t:3},"Grave":{p:-8,r:.95,t:2},"Aigu":{p:8,r:1,t:1},"Robot":{p:-2,r:.95,t:4}};
+const pc=$('presets');
+for(const k in PRE){const b=document.createElement('button');b.textContent=k;
+b.onclick=()=>{[...pc.children].forEach(x=>x.classList.remove('on'));b.classList.add('on');
+$('pitch').value=PRE[k].p;$('rate').value=PRE[k].r;$('timbre').value=PRE[k].t;upd();applyTimbre()};pc.appendChild(b)}
+pc.children[0].classList.add('on');
+function upd(){$('vp').textContent=($('pitch').value>0?'+':'')+$('pitch').value+' demi-tons';$('vr').textContent='×'+$('rate').value;
+if(worklet)worklet.parameters.get('ratio').value=Math.pow(2,$('pitch').value/12)}
+$('pitch').oninput=upd;$('rate').oninput=upd;$('timbre').onchange=()=>applyTimbre();
+
+/* ---------- Onglets ---------- */
+function setMode(m){if(running)stop();mode=m;$('t1').classList.toggle('on',m==1);$('t2').classList.toggle('on',m==2);
+$('ttsOnly').classList.toggle('hide',m==2);$('liveOnly').classList.toggle('hide',m==1);
+$('log').textContent=m==1?'Mode synthèse : votre parole est transcrite puis relue avec l\'accent choisi.':'Mode direct : votre vraie voix est transformée en temps réel.'}
+$('t1').onclick=()=>setMode(1);$('t2').onclick=()=>setMode(2);
+
+/* ---------- Accents & voix (synthèse) ---------- */
+const ACC=[["fr-FR","🇫🇷 Français de France"],["fr-BE","🇧🇪 Belge"],["fr-CA","🇨🇦 Canadien (québécois)"],["fr-CH","🇨🇭 Suisse romand"],
+["en-US","🇺🇸 Américain (anglais)"],["en-GB","🇬🇧 Britannique (anglais)"],["en-AU","🇦🇺 Australien (anglais)"],["en-IE","🇮🇪 Irlandais (anglais)"],
+["es-ES","🇪🇸 Espagnol"],["it-IT","🇮🇹 Italien"],["de-DE","🇩🇪 Allemand"],["pt-BR","🇧🇷 Portugais (Brésil)"]];
+ACC.forEach(([v,t])=>$('accent').add(new Option(t,v)));
+let voices=[];
+function loadVoices(){voices=speechSynthesis.getVoices();fillVoices()}
+function fillVoices(){const l=$('accent').value.toLowerCase().replace('_','-');
+const sel=$('voice');sel.innerHTML='';
+let list=voices.filter(v=>v.lang.toLowerCase().replace('_','-')===l);
+if(!list.length)list=voices.filter(v=>v.lang.toLowerCase().startsWith(l.slice(0,2)));
+list.forEach(v=>sel.add(new Option(v.name+' ('+v.lang+')',v.voiceURI)));
+if(!list.length)sel.add(new Option('Voix par défaut du système',''))}
+$('accent').onchange=fillVoices;
+if('speechSynthesis' in window){speechSynthesis.onvoiceschanged=loadVoices;loadVoices()}
+
+/* ---------- Mode 1 : reconnaissance + synthèse ---------- */
+let rec=null;
+function startTTS(){
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!SR){$('log').textContent='Reconnaissance vocale non supportée par ce navigateur (essayez Safari ou Chrome).';return false}
+rec=new SR();rec.lang=$('srclang').value;rec.continuous=true;rec.interimResults=false;
+rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;
+const txt=e.results[i][0].transcript.trim();if(!txt)continue;
+$('log').innerHTML='<b>Entendu :</b> '+txt.replace(/</g,'&lt;');speak(txt)}};
+rec.onerror=e=>{$('log').textContent='Erreur micro : '+e.error};
+rec.onend=()=>{if(running&&mode==1&&!speechSynthesis.speaking){try{rec.start()}catch(_){}}};
+rec.start();return true}
+function speak(txt){
+const u=new SpeechSynthesisUtterance(txt);const v=voices.find(x=>x.voiceURI===$('voice').value);
+u.lang=$('accent').value;if(v){u.voice=v;u.lang=v.lang}
+u.pitch=Math.min(2,Math.max(0,Math.pow(2,$('pitch').value/12)));
+u.rate=parseFloat($('rate').value);
+/* on coupe l'écoute pendant la lecture pour éviter la boucle */
+try{rec.stop()}catch(_){}
+u.onend=()=>{if(running&&mode==1){try{rec.start()}catch(_){}}};
+speechSynthesis.cancel();speechSynthesis.speak(u)}
+
+/* ---------- Mode 2 : effet temps réel (Web Audio) ---------- */
+let ctx,stream,src,worklet,eq1,eq2,lfo,lfoGain,tremolo,ring,ringOsc,outGain;
+const WORKLET=`class P extends AudioWorkletProcessor{
+static get parameterDescriptors(){return[{name:'ratio',defaultValue:1,minValue:.4,maxValue:2.5}]}
+constructor(){super();this.N=16384;this.b=new Float32Array(this.N);this.w=0;this.ph=0;this.W=2400}
+rd(d){let p=this.w-d;while(p<0)p+=this.N;const i=Math.floor(p),f=p-i;return this.b[i%this.N]*(1-f)+this.b[(i+1)%this.N]*f}
+process(i,o,p){const x=i[0][0],y=o[0][0];if(!x||!y)return true;const r=p.ratio[0];
+for(let k=0;k<x.length;k++){this.b[this.w]=x[k];
+const p2=(this.ph+.5)%1;
+const g1=Math.pow(Math.sin(Math.PI*this.ph),2),g2=Math.pow(Math.sin(Math.PI*p2),2);
+y[k]=this.rd(this.ph*this.W+1)*g1+this.rd(p2*this.W+1)*g2;
+this.ph+=(1-r)/this.W;this.ph-=Math.floor(this.ph);this.w=(this.w+1)%this.N}
+return true}}registerProcessor('pitch-shifter',P)`;
+async function startLive(){
+try{
+stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+ctx=new(window.AudioContext||window.webkitAudioContext)();
+const url=URL.createObjectURL(new Blob([WORKLET],{type:'application/javascript'}));
+await ctx.audioWorklet.addModule(url);
+src=ctx.createMediaStreamSource(stream);
+worklet=new AudioWorkletNode(ctx,'pitch-shifter',{outputChannelCount:[1]});
+eq1=ctx.createBiquadFilter();eq1.type='highshelf';eq1.frequency.value=2500;
+eq2=ctx.createBiquadFilter();eq2.type='lowshelf';eq2.frequency.value=300;
+tremolo=ctx.createGain();lfo=ctx.createOscillator();lfo.frequency.value=5.5;lfoGain=ctx.createGain();
+lfo.connect(lfoGain);lfoGain.connect(tremolo.gain);lfo.start();
+ring=ctx.createGain();ringOsc=ctx.createOscillator();ringOsc.frequency.value=50;
+const rg=ctx.createGain();rg.gain.value=0;ringOsc.connect(rg);rg.connect(ring.gain);ringOsc.start();ring._rg=rg;
+outGain=ctx.createGain();outGain.gain.value=1.4;
+src.connect(worklet);worklet.connect(eq1);eq1.connect(eq2);eq2.connect(tremolo);tremolo.connect(ring);ring.connect(outGain);outGain.connect(ctx.destination);
+upd();applyTimbre();await ctx.resume();
+$('log').textContent='🎧 En direct… parlez (avec un casque).';return true
+}catch(e){$('log').textContent='Erreur : '+e.message;return false}}
+function applyTimbre(){if(!eq1)return;const t=$('timbre').value;
+eq1.gain.value=0;eq2.gain.value=0;lfoGain.gain.value=0;tremolo.gain.value=1;ring._rg.gain.value=0;ring.gain.value=1;
+if(t==1)eq1.gain.value=8;if(t==2){eq2.gain.value=9;eq1.gain.value=-6}
+if(t==3){eq1.gain.value=-8;eq2.gain.value=3;tremolo.gain.value=.75;lfoGain.gain.value=.25}
+if(t==4){ring.gain.value=0;ring._rg.gain.value=1}}
+
+/* ---------- Démarrage / arrêt ---------- */
+async function stop(){running=false;$('mic').classList.remove('live');$('mic').textContent='🎤 Démarrer';
+try{rec&&rec.stop()}catch(_){}speechSynthesis.cancel();
+if(stream)stream.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();ctx=stream=worklet=eq1=null}
+$('mic').onclick=async()=>{
+if(running)return stop();
+if(mode==1){try{const s=await navigator.mediaDevices.getUserMedia({audio:true});s.getTracks().forEach(t=>t.stop())}catch(e){$('log').textContent='Micro refusé : autorisez-le dans les réglages.';return}
+speechSynthesis.speak(new SpeechSynthesisUtterance(''));/* débloque l'audio iOS */
+if(!startTTS())return;$('log').textContent='🎤 J\'écoute… parlez.'}
+else if(!await startLive())return;
+running=true;$('mic').classList.add('live');$('mic').textContent='⏹ Arrêter'};
+upd();
+</script>
+</body>
+</html>
